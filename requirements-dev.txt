@@ -1,0 +1,3 @@
+-r requirements-mobile.txt
+ruff==0.17.5
+actionlint-py==1.7.12.25

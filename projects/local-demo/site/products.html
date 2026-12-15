@@ -1,0 +1,30 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products - Demo Shop</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<nav><a href="index.html">Home</a><a href="contact.html">Contact</a><span data-test="cart">Cart (0)</span></nav>
+<h1>Products</h1>
+<p id="loading">Loading products...</p>
+<div class="grid" id="list"></div>
+<p>Total: <strong data-test="total">$0.00</strong></p>
+<script>
+const products = [["Blue mug", 12.5], ["Red cap", 20], ["Green bag", 35.25]];
+let count = 0, total = 0;
+setTimeout(() => {   // products arrive asynchronously, like from an API
+  document.getElementById('loading').remove();
+  for (const [name, price] of products) {
+    const card = document.createElement('div');
+    card.className = 'card product';
+    card.innerHTML = `<h3>${name}</h3><p class="price">$${price.toFixed(2)}</p><button>Add to cart</button>`;
+    card.querySelector('button').addEventListener('click', (event) => {
+      count += 1; total += price;
+      event.target.textContent = 'Added';
+      event.target.disabled = true;
+      document.querySelector('[data-test=cart]').textContent = `Cart (${count})`;
+      document.querySelector('[data-test=total]').textContent = `$${total.toFixed(2)}`;
+    });
+    document.getElementById('list').appendChild(card);
+  }
+}, 800);
+</script>
+</body></html>

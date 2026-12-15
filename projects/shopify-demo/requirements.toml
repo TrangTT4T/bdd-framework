@@ -1,0 +1,7 @@
+[REQ-SHOP-01]
+title = "The catalogue shows products with their prices"
+risk = "medium"
+
+[REQ-SHOP-02]
+title = "A product can be added to the cart with the right total"
+risk = "high"

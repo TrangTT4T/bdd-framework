@@ -1,0 +1,14 @@
+# ZERO CODE: a website tested with project.yaml + features/ only. No locators.yaml, no Python.
+# This is the minimum a new website needs. Copy it, change base_url, write scenarios.
+name: Sauce Demo (Shopify)
+platform: web
+base_url: https://sauce-demo.myshopify.com
+timeout_ms: 15000
+network:
+  allow: [sauce-demo.myshopify.com]   # Shopify analytics, CDNs and trackers are blocked
+pages:
+  grey jacket: /products/grey-jacket
+  cart: /cart
+tag_rules: strict
+ci:
+  targets: [chromium, Pixel 7]

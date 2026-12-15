@@ -1,0 +1,9 @@
+# Names the framework cannot guess on this site (selects without a label, table rows).
+# "Find Flights", "Choose This Flight", "Name", "City", "Card Type", "Remember me", ... are found
+# automatically by their text or label.
+Departure city: "select[name=fromPort]"
+Destination city: "select[name=toPort]"
+Flight row: "table.table tbody tr"
+# The site's <label for="creditCardType"> points to no element (the select is id="cardType"):
+# an accessibility defect, so the label cannot find it. Mapped here instead.
+Card Type: "#cardType"

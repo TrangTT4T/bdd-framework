@@ -1,0 +1,36 @@
+# Reproducible local runs in the test-runner image (no local Python or browsers needed).
+#
+#   docker compose -f docker/compose.yaml build
+#   BDD_PROJECT=blazedemo docker compose -f docker/compose.yaml run --rm tests
+#   BDD_PROJECT=blazedemo docker compose -f docker/compose.yaml run --rm tests -n 4 --device "iPhone 15" --browser webkit
+#   docker compose -f docker/compose.yaml run --rm unit            # offline checks, no network at all
+name: bddkit
+
+x-runner: &runner
+  build:
+    context: ..
+    dockerfile: docker/Dockerfile
+  image: bddkit:local
+  init: true            # a real PID 1: signals reach pytest, browser processes are reaped
+  ipc: host             # Chromium needs more shared memory than Docker's 64 MB default
+  read_only: true       # tests cannot change the code; nothing is left behind
+  tmpfs:
+    - /tmp:exec,size=1g
+  volumes:
+    - ../reports:/work/reports
+  env_file:             # secrets, never baked into the image
+    - path: ../.env
+      required: false
+  environment:
+    BDD_PROJECT: ${BDD_PROJECT:-local-demo}
+    BDD_ENV: ${BDD_ENV:-}
+
+services:
+  tests:
+    <<: *runner
+    command: ["-n", "4"]
+
+  unit:
+    <<: *runner
+    network_mode: none  # the offline suite must not need the network: prove it
+    command: ["tests/unit", "-q"]

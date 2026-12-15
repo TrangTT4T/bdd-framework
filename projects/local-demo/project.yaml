@@ -1,0 +1,20 @@
+# Offline demo: the framework serves site/ on a free local port (serve:), so CI can check the
+# framework itself without the internet. Copy this folder to start a new project.
+name: Demo Shop (offline)
+platform: web
+serve: site
+timeout_ms: 5000
+network:
+  allow: []            # [] = allow every host (here everything is local anyway)
+pages:
+  login: /login.html
+  products: /products.html
+  contact: /contact.html
+data:
+  valid email: tester@example.com
+  valid password: env:DEMO_PASSWORD     # secrets: from .env / CI only (see .env.example)
+known_defects:
+  DEMO-1: The cart badge is not kept after a reload
+tag_rules: strict
+ci:
+  targets: [chromium, Pixel 7]

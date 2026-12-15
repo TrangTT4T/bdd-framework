@@ -1,0 +1,7 @@
+[REQ-APP-01]
+title = "The settings list opens with its main sections"
+risk = "medium"
+
+[REQ-APP-02]
+title = "A section opens and the user can go back"
+risk = "medium"

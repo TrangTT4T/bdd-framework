@@ -1,0 +1,236 @@
+# CI: quality gates, then every web project on its browsers/devices in the container,
+# then the native app on an Android emulator, then one merged quality matrix.
+#
+#   quality         lint, unit tests, every project's tags/requirements (collect-only),
+#                   the offline demo project end to end on Chromium and on a phone (no internet)
+#   plan            project x target matrix from each project.yaml "ci: targets"
+#                   (pull requests: smoke scenarios, first target of each project)
+#   e2e (matrix)    build the test-runner image, run one project on one browser/device inside it
+#   android         settings-app on an Android emulator through Appium (nightly, or "Run workflow")
+#   quality-matrix  merge every run's traceability; fails on any unexpected failure or empty run
+#
+# Secrets: put the content of your .env (see .env.example) into ONE repository
+# secret named BDD_ENV_FILE. It is written to a file at run time, never echoed, never in the image.
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  schedule:
+    - cron: "23 2 * * *"  # nightly: websites change without any commit of ours
+  workflow_dispatch:
+    inputs:
+      project:
+        description: "Project folder under projects (all = every web project)"
+        type: string
+        default: all
+      targets:
+        description: Browser or device
+        type: choice
+        options: [default, all, chromium, firefox, webkit, Pixel 7, iPhone 15]
+        default: default
+      suite:
+        description: Scenarios to run
+        type: choice
+        options: [all, smoke]
+        default: all
+      env:
+        description: "Environment from project.yaml 'environments:' (empty = top level)"
+        type: string
+        default: ""
+      android:
+        description: Also run the native Android project on an emulator
+        type: boolean
+        default: false
+      fail_on_flaky:
+        description: Fail a job when a test failed and then passed on its rerun
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+env:
+  IMAGE: bddkit:ci
+
+jobs:
+  quality:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - name: Install tools and Chromium
+        run: |
+          pip install -r requirements-dev.txt
+          python -m playwright install --with-deps chromium
+      - name: Lint
+        run: ruff check . && ruff format --check .
+      - name: Workflow lint
+        run: actionlint .github/workflows/ci.yml
+      - name: Unit tests + every project's tag rules and requirement coverage
+        run: pytest tests/unit -n auto
+      - name: Framework self-test - offline demo site, desktop
+        env:
+          DEMO_PASSWORD: s3cret-demo  # the fake demo site's password, not a real secret
+        run: pytest tests/test_scenarios.py --project local-demo -n 4
+      - name: Framework self-test - offline demo site, phone emulation
+        env:
+          DEMO_PASSWORD: s3cret-demo
+        run: pytest tests/test_scenarios.py --project local-demo -n 4 --device "Pixel 7"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-local-demo
+          path: reports
+          retention-days: 14
+
+  plan:
+    needs: quality
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs:
+      matrix: ${{ steps.plan.outputs.matrix }}
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+      - name: Build the project x target matrix
+        id: plan
+        env:
+          PROJECT: ${{ inputs.project || 'all' }}
+          TARGETS: ${{ inputs.targets || 'default' }}
+          SUITE: ${{ inputs.suite || 'all' }}
+          EVENT: ${{ github.event_name }}
+        run: |
+          pip install PyYAML==6.0.3
+          python -m bddkit.plan --project "$PROJECT" --targets "$TARGETS" --suite "$SUITE" --event "$EVENT" >> "$GITHUB_OUTPUT"
+
+  e2e:
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false  # one site's or browser's result must not hide another's
+      matrix: ${{ fromJSON(needs.plan.outputs.matrix) }}
+    env:
+      # Matrix values reach the shell through the environment, never by ${{ }} inside a script.
+      PROJECT: ${{ matrix.project }}
+      BROWSER: ${{ matrix.browser }}
+      DEVICE: ${{ matrix.device }}
+      SUITE: ${{ matrix.suite }}
+      BDD_ENV: ${{ inputs.env || '' }}
+      FAIL_ON_FLAKY: ${{ inputs.fail_on_flaky || false }}
+      BDD_ENV_FILE: ${{ secrets.BDD_ENV_FILE }}
+    steps:
+      - uses: actions/checkout@v7
+      - name: Secrets file (from the BDD_ENV_FILE secret; empty when not set)
+        run: |
+          umask 077
+          printf '%s\n' "$BDD_ENV_FILE" > .env
+      - name: Build the test-runner image
+        run: docker build -f docker/Dockerfile -t "$IMAGE" .
+      - name: Run the scenarios in the container
+        run: |
+          mkdir -p reports
+          args=(tests/test_scenarios.py --project "$PROJECT" -n 4 --browser "$BROWSER")
+          if [ -n "$DEVICE" ]; then args+=(--device "$DEVICE"); fi
+          if [ -n "$BDD_ENV" ]; then args+=(--env "$BDD_ENV"); fi
+          if [ "$SUITE" = smoke ]; then args+=(-m smoke); fi
+          if [ "$FAIL_ON_FLAKY" = true ]; then args+=(--fail-on-flaky); fi
+          docker run --rm --init --ipc=host --read-only --tmpfs /tmp:exec \
+            -v "$PWD/reports:/work/reports" --env-file .env \
+            -e GITHUB_SHA -e GITHUB_REF_NAME -e GITHUB_RUN_ID \
+            "$IMAGE" "${args[@]}"
+      - name: Check the evidence is complete and unchanged
+        if: always()
+        run: |
+          if [ -f reports/manifest.json ]; then python3 -m bddkit.evidence reports; else echo "no manifest (run did not finish)"; fi
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f reports/traceability.md ]; then cat reports/traceability.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-${{ matrix.label }}
+          path: reports
+          retention-days: 14
+
+  android:
+    needs: quality
+    if: github.event_name == 'schedule' || (github.event_name == 'workflow_dispatch' && inputs.android)
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - name: Enable KVM (hardware acceleration for the emulator)
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.12"
+          cache: pip
+          cache-dependency-path: requirements*.txt
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Install Appium, its Android driver and the Python client
+        run: |
+          npm install -g appium@2
+          appium driver install uiautomator2
+          pip install -r requirements-mobile.txt
+      - name: Start the Appium server
+        run: |
+          mkdir -p reports
+          nohup appium --address 127.0.0.1 --port 4723 > reports/appium.log 2>&1 &
+      - name: Run the native scenarios on an Android emulator
+        uses: reactivecircus/android-emulator-runner@v2
+        with:
+          api-level: 34
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          script: python -m pytest tests/test_scenarios.py --project settings-app --platform android
+      - name: Job summary
+        if: always()
+        run: |
+          if [ -f reports/traceability.md ]; then cat reports/traceability.md >> "$GITHUB_STEP_SUMMARY"; fi
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: reports-settings-app-android
+          path: reports
+          retention-days: 14
+
+  quality-matrix:
+    needs: [quality, e2e, android]
+    if: ${{ always() && needs.quality.result != 'skipped' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/download-artifact@v8
+        with:
+          pattern: reports-*
+          path: all-reports
+      - name: Merge every run into one quality matrix (fails on any unexpected failure)
+        run: python3 -m bddkit.matrix all-reports/*/traceability.json | tee quality-matrix.md >> "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v7
+        if: ${{ !cancelled() }}
+        with:
+          name: quality-matrix
+          path: quality-matrix.md
+          retention-days: 30

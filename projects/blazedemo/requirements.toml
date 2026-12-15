@@ -1,0 +1,19 @@
+[REQ-BLAZE-01]
+title = "Flights are listed for the chosen departure and destination"
+risk = "high"
+
+[REQ-BLAZE-02]
+title = "A traveller can buy a chosen flight and gets a confirmation"
+risk = "high"
+
+[REQ-BLAZE-03]
+title = "The purchase page shows the chosen flight and a correct total"
+risk = "high"
+
+[REQ-BLAZE-04]
+title = "The confirmed amount is the total cost shown before purchase"
+risk = "high"
+
+[REQ-BLAZE-05]
+title = "Searching works on a phone"
+risk = "medium"

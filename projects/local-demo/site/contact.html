@@ -1,0 +1,29 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Contact - Demo Shop</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<nav><a href="index.html">Home</a></nav>
+<h1>Contact us</h1>
+<form id="contact">
+  <input placeholder="Your name" name="name">
+  <label for="topic">Topic</label>
+  <select id="topic"><option value="">Choose...</option><option value="support">Support</option><option value="sales">Sales</option></select>
+  <label for="message">Message</label><textarea id="message"></textarea>
+  <label><input type="checkbox" id="news"> Subscribe to newsletter</label>
+  <p><button type="submit" id="send" disabled>Send</button></p>
+</form>
+<p id="thanks" hidden></p>
+<script>
+const message = document.getElementById('message');
+message.addEventListener('input', () => { document.getElementById('send').disabled = !message.value; });
+document.getElementById('contact').addEventListener('submit', (event) => {
+  event.preventDefault();
+  const name = document.querySelector('[name=name]').value;
+  const topic = document.getElementById('topic').selectedOptions[0].text;
+  const news = document.getElementById('news').checked ? ' You are subscribed.' : '';
+  document.getElementById('thanks').textContent = `Thanks, ${name}! We will answer your ${topic} question.${news}`;
+  document.getElementById('thanks').hidden = false;
+  document.getElementById('contact').hidden = true;
+});
+</script>
+</body></html>

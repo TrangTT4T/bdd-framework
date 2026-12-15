@@ -1,0 +1,47 @@
+# bddkit: generic BDD + Playwright (web, mobile web) + Appium (native mobile) framework.
+# Tool configuration only: this is a test suite, not a package. Dependencies: requirements*.txt.
+
+[tool.pytest.ini_options]
+minversion = "9.0"
+testpaths = ["tests"]
+pythonpath = ["."]
+projects_dir = "projects"
+default_project = "local-demo"
+addopts = [
+    "--strict-markers",
+    "--strict-config",
+    "-ra",
+    "--screenshot=only-on-failure",
+    "--tracing=retain-on-failure",
+    # A failed test runs once more in a fresh browser context / app session. A pass on that
+    # rerun is reported as FLAKY, never as PASS (bddkit/flaky.py).
+    "--reruns=1",
+    "--output=reports/artifacts",
+    "--junit-xml=reports/junit.xml",
+]
+# A per-test ceiling against hangs, not a knob to make slow tests pass: actions and assertions
+# have their own, much shorter timeout (--ui-timeout / timeout_ms in project.yaml).
+timeout = 120
+xfail_strict = true
+log_level = "INFO"
+log_format = "%(asctime)s %(levelname)-5s %(name)s: %(message)s"
+log_date_format = "%H:%M:%S"
+filterwarnings = [
+    "error",
+    "ignore:Session-scoped fixtures defined as instance methods are deprecated:DeprecationWarning",
+    "ignore::pytest.PytestRemovedIn10Warning",
+    "ignore::DeprecationWarning:appium.*",
+    "ignore::DeprecationWarning:selenium.*",
+]
+
+[tool.ruff]
+line-length = 120
+target-version = "py312"
+
+[tool.ruff.lint]
+select = ["E", "F", "W", "I", "B", "UP", "SIM", "PT", "RUF", "N", "C4", "S", "BLE", "PTH", "T20", "DTZ"]
+ignore = ["S101", "RUF012"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["S105", "S106"]
+"projects/**" = ["S105"]

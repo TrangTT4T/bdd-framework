@@ -1,0 +1,7 @@
+# Only the names the framework cannot guess. Everything else ("Sign in", "Email", "Your name",
+# "Topic", "Add to cart" ...) is found like a user would find it: by its text, label or placeholder.
+Cart badge: "[data-test=cart]"
+Total: "[data-test=total]"
+Product card: ".product"
+Login error: "#error"
+Product price: ".product .price"

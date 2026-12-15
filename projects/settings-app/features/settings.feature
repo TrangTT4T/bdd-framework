@@ -1,0 +1,26 @@
+@mobile-app
+Feature: System settings (native app)
+  The same generic steps as on the web: tap, should see, go back.
+
+  @smoke @risk-medium @REQ-APP-01
+  Scenario: The settings list is shown
+    Then "Settings list" should be visible
+
+  @smoke @risk-medium @REQ-APP-01 @android
+  Scenario: Android lists its main sections
+    Then I should see "Network & internet"
+    And I should see "Display"
+
+  @regression @risk-medium @REQ-APP-02 @android
+  Scenario: Opening Display and going back
+    When I tap "Display"
+    Then I should see "Brightness level"
+    When I go back
+    Then I should see "Network & internet"
+
+  @regression @risk-medium @REQ-APP-02 @ios
+  Scenario: Opening General and going back
+    When I tap "General"
+    Then I should see "About"
+    When I go back
+    Then "Settings list" should be visible

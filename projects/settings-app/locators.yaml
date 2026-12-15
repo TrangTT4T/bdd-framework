@@ -1,0 +1,5 @@
+# One name, one selector per platform: the same scenario runs on Android and iOS.
+# Names not listed here are found by accessibility id, then by visible text.
+Settings list:
+  android: "id=com.android.settings:id/recycler_view"
+  ios: "xpath=//XCUIElementTypeTable"

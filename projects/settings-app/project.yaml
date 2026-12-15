@@ -1,0 +1,26 @@
+# NATIVE MOBILE (Appium): the system Settings app, present on every Android emulator and iOS
+# simulator, so this project needs no app download. For your own app replace the capabilities:
+#   Android: appium:app: env:ANDROID_APP  (path or URL of the .apk), or appPackage/appActivity
+#   iOS:     appium:app: env:IOS_APP      (path of the .app/.ipa), or bundleId
+# Values written env:NAME are read from the environment / .env.
+name: Settings app (native)
+platform: android            # --platform ios for the iOS simulator
+timeout_ms: 15000
+appium:
+  server: http://127.0.0.1:4723      # --appium-server / APPIUM_SERVER; a cloud grid URL works too
+  android:
+    platformName: Android
+    appium:automationName: UiAutomator2
+    appium:appPackage: com.android.settings
+    appium:appActivity: .Settings
+    appium:noReset: true
+    appium:newCommandTimeout: 120
+  ios:
+    platformName: iOS
+    appium:automationName: XCUITest
+    appium:bundleId: com.apple.Preferences
+    appium:deviceName: env:IOS_DEVICE_NAME          # e.g. iPhone 15
+    appium:platformVersion: env:IOS_PLATFORM_VERSION  # e.g. 17.5
+tag_rules: strict
+ci:
+  targets: [android]

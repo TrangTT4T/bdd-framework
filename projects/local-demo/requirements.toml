@@ -1,0 +1,18 @@
+# Requirement registry: id, title, risk (likelihood x impact, banded low / medium / high).
+# Every scenario names at least one requirement; every requirement needs a scenario.
+
+[REQ-DEMO-01]
+title = "A registered user can sign in; wrong credentials are refused"
+risk = "high"
+
+[REQ-DEMO-02]
+title = "Products load and can be added to the cart with a correct total"
+risk = "high"
+
+[REQ-DEMO-03]
+title = "The contact form sends a message with the chosen topic"
+risk = "medium"
+
+[REQ-DEMO-04]
+title = "The shop is usable on a phone"
+risk = "medium"

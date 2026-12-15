@@ -1,0 +1,24 @@
+# A public demo travel agency. Generic steps for the journeys, page objects (pages/) and custom
+# steps (steps/) for the price arithmetic that generic steps cannot express.
+name: BlazeDemo
+platform: web
+base_url: https://blazedemo.com
+environments:            # --env NAME (or BDD_ENV): same scenarios, another deployment
+  prod:
+    base_url: https://blazedemo.com
+timeout_ms: 10000
+network:
+  allow: [blazedemo.com]   # trackers and analytics are blocked: faster, stable, no noise
+pages:
+  home: /
+  reserve: /reserve.php
+  purchase: /purchase.php
+data:
+  test card: "4111111111111111"   # a public test card number, not a secret
+  passenger city: Hanoi
+known_defects:
+  BLAZE-1: The purchase page shows a fixed flight (TLV to SFO, price 400), not the chosen one
+  BLAZE-2: The confirmed amount (555 USD) is not the total cost shown before purchase
+tag_rules: strict
+ci:
+  targets: [chromium, firefox, webkit, Pixel 7, iPhone 15]
