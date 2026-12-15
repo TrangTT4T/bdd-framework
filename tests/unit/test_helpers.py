@@ -118,3 +118,13 @@ def test_matrix_fails_on_failures_and_on_runs_that_ran_nothing(tmp_path: Path) -
     assert not ok
     _, ok = matrix.merge([good, run("p-webkit", "SKIPPED", {"skipped": 3})])
     assert not ok, "a run where everything was skipped is not a pass"
+
+
+def test_only_the_root_element_counts_as_a_webkit_hit_test_glitch() -> None:
+    from bddkit.drivers.web import _whole_page_intercepts
+
+    glitch = '  - performing tap action\n    - <html lang="en">…</html> intercepts pointer events\n'
+    overlay = '  - performing tap action\n    - <div class="cookie-banner">…</div> intercepts pointer events\n'
+    assert _whole_page_intercepts(glitch)
+    assert not _whole_page_intercepts(overlay)
+    assert not _whole_page_intercepts("Timeout 3000ms exceeded")

@@ -51,6 +51,12 @@ on:
 permissions:
   contents: read
 
+defaults:
+  run:
+    # "bash" (not the default "bash -e"): adds -o pipefail, so a failing command before "| tee"
+    # fails the step. Without it the quality matrix's exit code was lost and a red run looked green.
+    shell: bash
+
 concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true

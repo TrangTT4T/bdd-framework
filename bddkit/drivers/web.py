@@ -21,6 +21,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from playwright.sync_api import Locator, Page, expect
+from playwright.sync_api import TimeoutError as PlaywrightTimeoutError
 
 from bddkit.drivers.base import UiDriver
 from bddkit.locators import LocatorMap, is_raw_web_selector
@@ -28,6 +29,7 @@ from bddkit.locators import LocatorMap, is_raw_web_selector
 log = logging.getLogger("bddkit.web")
 POLL_MS = 150
 CLICK_ROLES = ("button", "link", "tab", "menuitem", "checkbox", "radio", "option", "switch")
+TAP_PROBE_MS = 3000
 FIELD_ROLES = ("textbox", "combobox", "spinbutton", "searchbox", "listbox")
 
 
@@ -121,10 +123,21 @@ class WebDriver(UiDriver):
 
     def tap(self, target: str, nth: int = 1) -> None:
         element = self.find(target, nth=nth)
-        if self._has_touch():
-            element.tap()
-        else:
+        if not self._has_touch():
             element.click()
+            return
+        try:
+            element.tap(trial=True, timeout=TAP_PROBE_MS)  # actionability + hit-target check only
+        except PlaywrightTimeoutError as error:
+            if not _whole_page_intercepts(str(error)):
+                raise
+            # WebKit on a page without <meta name="viewport"> (zoomed out on a phone): its hit test
+            # reports the whole <html> as covering the element. A real overlay is a smaller
+            # element (a dialog, a banner) and still fails above.
+            log.warning("'%s': WebKit hit test blames <html> (page has no viewport meta?); tapping anyway", target)
+            element.tap(force=True)
+            return
+        element.tap()
 
     def _has_touch(self) -> bool:
         return bool(self.page.evaluate("'ontouchstart' in window || navigator.maxTouchPoints > 0"))
@@ -239,3 +252,11 @@ class WebDriver(UiDriver):
 
     def location(self) -> str:
         return self.page.url
+
+
+def _whole_page_intercepts(message: str) -> bool:
+    """True when Playwright says the root <html> element, not an overlay, takes the pointer."""
+    return any(
+        "intercepts pointer events" in line and line.strip().lstrip("- ").startswith("<html")
+        for line in message.splitlines()
+    )
