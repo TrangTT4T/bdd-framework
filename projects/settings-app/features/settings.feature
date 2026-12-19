@@ -17,8 +17,10 @@ Feature: System settings (native app)
     When I scroll to "Display"
     And I tap "Display"
     Then I should see "Brightness level"
+    # Going back keeps the list's scroll position: check the list and the item we came from.
     When I go back
-    Then I should see "Network & internet"
+    Then "Settings list" should be visible
+    And I should see "Display"
 
   @regression @risk-medium @REQ-APP-02 @ios
   Scenario: Opening General and going back
