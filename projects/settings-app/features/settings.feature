@@ -9,11 +9,13 @@ Feature: System settings (native app)
   @smoke @risk-medium @REQ-APP-01 @android
   Scenario: Android lists its main sections
     Then I should see "Network & internet"
-    And I should see "Display"
+    And I should see "Connected devices"
 
   @regression @risk-medium @REQ-APP-02 @android
   Scenario: Opening Display and going back
-    When I tap "Display"
+    # "Display" is below the fold on a small emulator screen (320x640): scroll first.
+    When I scroll to "Display"
+    And I tap "Display"
     Then I should see "Brightness level"
     When I go back
     Then I should see "Network & internet"
