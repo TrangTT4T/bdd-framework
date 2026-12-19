@@ -100,3 +100,33 @@ def test_xpath_literals_with_quotes() -> None:
 def test_web_only_actions_say_so() -> None:
     with pytest.raises(NotImplementedError, match="not available on android"):
         driver({}).select("Topic", "Sales")
+
+
+ANDROID_SOURCE = """<hierarchy>
+  <node text="" content-desc="" displayed="true">
+    <node text="Welcome to Android" displayed="true"/>
+    <node text="" content-desc="Start" displayed="true"/>
+    <node text="Hidden" displayed="false"/>
+    <node text="Welcome to Android" displayed="true"/>
+  </node>
+</hierarchy>"""
+
+
+def test_visible_texts_from_a_page_source() -> None:
+    from bddkit.drivers.mobile import visible_texts
+
+    assert visible_texts(ANDROID_SOURCE, "android") == ["Welcome to Android", "Start"]
+    assert visible_texts('<AppiumAUT><XCUIElementTypeButton label="General" visible="true"/></AppiumAUT>', "ios") == [
+        "General"
+    ]
+    assert visible_texts("not xml", "android") == []
+
+
+def test_a_failed_check_says_what_the_screen_shows() -> None:
+    ui = driver({})
+    ui.driver.page_source = ANDROID_SOURCE
+    ui.driver.current_activity = ".SetupWizardActivity"
+    with pytest.raises(
+        AssertionError, match=r"screen: \.SetupWizardActivity; it shows \['Welcome to Android', 'Start'\]"
+    ):
+        ui.expect_text("Network & internet")

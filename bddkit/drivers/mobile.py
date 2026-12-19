@@ -10,9 +10,9 @@ timeout and fails with what the screen last showed.
 from __future__ import annotations
 
 import logging
-import time
 from pathlib import Path
 from typing import Any
+from xml.etree import ElementTree
 
 from bddkit.drivers.base import UiDriver
 from bddkit.locators import LocatorMap, parse_mobile_selector
@@ -42,6 +42,31 @@ def fallback_queries(name: str, platform: str) -> list[tuple[str, str]]:
     return [("accessibility id", name), ("xpath", exact), ("xpath", loose)]
 
 
+SUMMARY_LIMIT = 40
+
+
+def visible_texts(page_source: str, platform: str) -> list[str]:
+    """The texts a person sees on the screen, in screen order, from an Appium page source.
+
+    Used in failure messages, like Playwright's aria snapshot on the web. Pure; unit-tested.
+    """
+    try:
+        root = ElementTree.fromstring(page_source)  # noqa: S314 - the app under test's own UI tree
+    except ElementTree.ParseError:
+        return []
+    keys = ("text", "content-desc") if platform == "android" else ("label", "name", "value")
+    seen: list[str] = []
+    for node in root.iter():
+        if node.get("displayed", node.get("visible", "true")) == "false":
+            continue
+        for key in keys:
+            value = (node.get(key) or "").strip()
+            if value and value not in seen:
+                seen.append(value)
+                break
+    return seen[:SUMMARY_LIMIT]
+
+
 class MobileDriver(UiDriver):
     def __init__(self, driver: Any, platform: str, locators: LocatorMap, timeout_ms: int) -> None:
         self.driver = driver
@@ -69,15 +94,27 @@ class MobileDriver(UiDriver):
                 return found
         return []
 
+    def screen_summary(self) -> str:
+        """Where the app is and what it shows: appended to every failed check."""
+        try:
+            texts = visible_texts(str(self.driver.page_source), self.platform)
+        except Exception as error:  # noqa: BLE001 - the session may be gone; say so instead
+            return f"(screen unavailable: {type(error).__name__})"
+        return f"screen: {self.location()}; it shows {texts}"
+
+    def _wait(self, probe: Any, predicate: Any, description: str) -> Any:
+        try:
+            return eventually(probe, predicate, timeout_s=self.timeout_s, description=description)
+        except AssertionError as error:
+            raise AssertionError(f"{error}\n{self.screen_summary()}") from None
+
     def find(self, target: str, nth: int = 1) -> Any:
-        found = eventually(
+        found = self._wait(
             lambda: self.find_all(target),
             lambda elements: len(elements) >= nth,
-            timeout_s=self.timeout_s,
-            description=f"element '{target}'"
+            f"element '{target}'"
             + (f" #{nth}" if nth > 1 else "")
             + " (add it to locators.yaml if the name differs on screen)",
-            sleep=time.sleep,
         )
         return found[nth - 1]
 
@@ -144,46 +181,41 @@ class MobileDriver(UiDriver):
         return str(element.text or element.get_attribute("value") or "").strip()
 
     def expect_text(self, text: str, *, visible: bool = True) -> None:
-        eventually(
+        self._wait(
             lambda: bool(self.find_all(text)) or text in self.driver.page_source,
             lambda shown: shown == visible,
-            timeout_s=self.timeout_s,
-            description=f"the screen should {'' if visible else 'not '}show '{text}'",
+            f"the screen should {'' if visible else 'not '}show '{text}'",
         )
 
     def expect_element(self, target: str, *, visible: bool = True) -> None:
-        eventually(
+        self._wait(
             lambda: len(self.find_all(target)),
             lambda n: (n > 0) == visible,
-            timeout_s=self.timeout_s,
-            description=f"'{target}' should {'' if visible else 'not '}be visible",
+            f"'{target}' should {'' if visible else 'not '}be visible",
         )
 
     def expect_element_text(self, target: str, text: str) -> None:
-        eventually(
+        self._wait(
             lambda: self.text_of(target),
             lambda shown: text in shown,
-            timeout_s=self.timeout_s,
-            description=f"'{target}' should contain '{text}'",
+            f"'{target}' should contain '{text}'",
         )
 
     def expect_value(self, target: str, value: str) -> None:
         self.expect_element_text(target, value)
 
     def expect_enabled(self, target: str, *, enabled: bool) -> None:
-        eventually(
+        self._wait(
             lambda: self.find(target).is_enabled(),
             lambda state: state == enabled,
-            timeout_s=self.timeout_s,
-            description=f"'{target}' should be {'enabled' if enabled else 'disabled'}",
+            f"'{target}' should be {'enabled' if enabled else 'disabled'}",
         )
 
     def expect_count(self, target: str, count: int) -> None:
-        eventually(
+        self._wait(
             lambda: len(self.find_all(target)),
             lambda n: n == count,
-            timeout_s=self.timeout_s,
-            description=f"number of '{target}'",
+            f"number of '{target}'",
         )
 
     # --- evidence -----------------------------------------------------------
