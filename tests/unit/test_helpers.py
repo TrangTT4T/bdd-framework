@@ -113,7 +113,8 @@ def test_matrix_fails_on_failures_and_on_runs_that_ran_nothing(tmp_path: Path) -
     good = run("p-chromium", "PASS", {"passed": 3})
     text, ok = matrix.merge([good])
     assert ok
-    assert "| p REQ-1 t | PASS |" in text
+    assert "| p REQ-1 t | 🟢 **PASS** |" in text
+    assert "🟢 **OK**" in text
     _, ok = matrix.merge([good, run("p-firefox", "FAIL", {"failed": 1})])
     assert not ok
     _, ok = matrix.merge([good, run("p-webkit", "SKIPPED", {"skipped": 3})])
@@ -181,3 +182,35 @@ def test_tag_rules_off_in_yaml_is_understood(tmp_path: Path) -> None:
     (tmp_path / "p").mkdir()
     (tmp_path / "p" / "project.yaml").write_text("base_url: x\ntag_rules: off\n", encoding="utf-8")
     assert load_project(tmp_path, "p").tag_rules == "off"
+
+
+def test_reports_are_coloured() -> None:
+    registry = {"REQ-1": Requirement("REQ-1", "login", "high"), "REQ-2": Requirement("REQ-2", "cart", "high")}
+    results = [
+        traceability.Result("a", "ok", frozenset({"REQ-1"}), "passed"),
+        traceability.Result("b", "<bad> & broken", frozenset({"REQ-2"}), "failed"),
+    ]
+    built = traceability.build(registry, results)
+    markdown = traceability.to_markdown("t", built)
+    assert "| 🟢 **PASS** |" in markdown
+    assert "| 🔴 **FAIL** |" in markdown
+    assert "🔴 failed <bad> & broken" in markdown
+    html = traceability.to_html("t", built)
+    assert 'style="background:#dafbe1;color:#116329">PASS</td>' in html
+    assert 'style="background:#ffebe9;color:#a40e26">FAIL</td>' in html
+    assert "&lt;bad&gt; &amp; broken" in html, "scenario names are escaped"
+
+
+def test_matrix_html(tmp_path: Path) -> None:
+    folder = tmp_path / "p-chromium"
+    folder.mkdir()
+    data = {
+        "label": "p-chromium",
+        "project": "p",
+        "counts": {"failed": 1},
+        "requirements": [{"id": "REQ-1", "title": "t", "status": "FAIL"}],
+    }
+    (folder / "traceability.json").write_text(json.dumps(data), encoding="utf-8")
+    out = tmp_path / "quality-matrix.html"
+    assert matrix.main([str(folder / "traceability.json"), "--html", str(out)]) == 1
+    assert "background:#ffebe9" in out.read_text(encoding="utf-8")

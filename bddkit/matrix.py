@@ -10,7 +10,11 @@ from __future__ import annotations
 
 import json
 import sys
+from html import escape
 from pathlib import Path
+from typing import Any
+
+from bddkit.traceability import HTML_STYLE, badge, colour_cell, counts_line
 
 
 def merge(paths: list[Path]) -> tuple[str, bool]:
@@ -35,24 +39,57 @@ def merge(paths: list[Path]) -> tuple[str, bool]:
                 cells.append("")
                 continue
             row = next((r for r in data["requirements"] if r["id"] == req_id), None)
-            cells.append(row["status"] if row else "")
+            cells.append(badge(row["status"]) if row else "")
         lines.append(f"| {project} {req_id} {title} | " + " | ".join(cells) + " |")
     lines += ["", "| Run | Outcomes |", "|---|---|"]
     for label, data in runs:
         counts = data.get("counts", {})
-        lines.append(f"| {label} | " + ", ".join(f"{k} {v}" for k, v in sorted(counts.items())) + " |")
+        lines.append(f"| {label} | {counts_line(counts)} |")
         executed = sum(v for k, v in counts.items() if k not in {"skipped", "manual"})
         if counts.get("failed") or executed == 0:
             ok = False
     lines.append("")
-    lines.append("Result: " + ("OK" if ok else "**NOT OK** - a run failed or executed no scenario"))
+    lines.append("Result: " + ("🟢 **OK**" if ok else "🔴 **NOT OK** - a run failed or executed no scenario"))
     return "\n".join(lines) + "\n", ok
 
 
+def merge_html(paths: list[Path]) -> str:
+    """The same matrix as a page with real colours (CI artifact quality-matrix.html)."""
+    runs: list[tuple[str, dict[str, Any]]] = []
+    for path in sorted(paths):
+        data = json.loads(path.read_text(encoding="utf-8"))
+        runs.append((data.get("label", path.parent.name), data))
+    head = "".join(f"<th>{escape(label)}</th>" for label, _ in runs)
+    keys: dict[tuple[str, str], str] = {}
+    for _, data in runs:
+        for row in data["requirements"]:
+            keys.setdefault((data.get("project", ""), row["id"]), row["title"])
+    body = []
+    for (project, req_id), title in keys.items():
+        cells = []
+        for _, data in runs:
+            row = next((r for r in data["requirements"] if r["id"] == req_id), None)
+            cells.append(colour_cell(row["status"]) if row and data.get("project", "") == project else "<td></td>")
+        body.append(f"<tr><td><b>{escape(project)} {escape(req_id)}</b> {escape(title)}</td>{''.join(cells)}</tr>")
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Quality matrix</title>'
+        f"<style>{HTML_STYLE}</style></head><body><h1>Quality matrix</h1><table><tr><th>Requirement</th>{head}</tr>"
+        f"{''.join(body)}</table></body></html>\n"
+    )
+
+
 def main(argv: list[str] | None = None) -> int:
-    paths = [Path(p) for p in (sys.argv[1:] if argv is None else argv)]
+    args = list(sys.argv[1:] if argv is None else argv)
+    html_out = None
+    if "--html" in args:
+        index = args.index("--html")
+        html_out = Path(args[index + 1])
+        del args[index : index + 2]
+    paths = [Path(p) for p in args]
     text, ok = merge(paths)
     sys.stdout.write(text)
+    if html_out is not None and paths:
+        html_out.write_text(merge_html(paths), encoding="utf-8")
     return 0 if ok else 1
 
 

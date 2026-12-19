@@ -117,6 +117,7 @@ def pytest_sessionfinish(session: pytest.Session, exitstatus: int) -> None:
     (reports / "traceability.json").write_text(json.dumps(matrix, indent=2), encoding="utf-8")
     title = f"{settings.project.title} ({settings.label})"
     (reports / "traceability.md").write_text(traceability.to_markdown(title, matrix), encoding="utf-8")
+    (reports / "report.html").write_text(traceability.to_html(title, matrix), encoding="utf-8")
     run = {
         **settings.public(),
         "label": settings.label,
@@ -145,7 +146,7 @@ def pytest_terminal_summary(terminalreporter: Any, exitstatus: int, config: pyte
         terminalreporter.section("FLAKY: failed, then passed on the rerun (not counted as PASS)", yellow=True)
         for nodeid, failure in flaky.items():
             terminalreporter.line(f"{nodeid}\n    first failure: {failure}")
-    terminalreporter.line(f"reports: {_reports(config)}/traceability.md, run.json, junit.xml, evidence/")
+    terminalreporter.line(f"reports: {_reports(config)}/report.html, traceability.md, run.json, junit.xml, evidence/")
 
 
 def _version(name: str) -> str | None:

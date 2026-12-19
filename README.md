@@ -81,7 +81,8 @@ pytest tests/unit -n auto                                # test của framework,
 Mọi tuỳ chọn cũng đặt được qua biến môi trường (`BDD_PROJECT`, `BDD_PLATFORM`, `BDD_ENV`,
 `BDD_UI_TIMEOUT_MS`, `APPIUM_SERVER`), ví dụ trong `.env`.
 
-Kết quả nằm ở `reports/`: `traceability.md` (requirement, kịch bản, kết quả), `run.json`,
+Kết quả nằm ở `reports/`: `report.html` (bảng có màu, mở bằng trình duyệt), `traceability.md`
+(cùng nội dung, có biểu tượng màu 🟢 🔴 🟡 🟠 cho Job Summary của GitHub), `run.json`,
 `junit.xml`, log JSON, `evidence/` (screenshot, HTML, lỗi của step hỏng), trace Playwright,
 `manifest.json` (SHA-256; kiểm tra bằng `python -m bddkit.evidence reports`).
 

@@ -9,6 +9,7 @@ from __future__ import annotations
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass
+from html import escape
 from typing import Any
 
 from bddkit.rules import Requirement, requirement_tags
@@ -65,15 +66,113 @@ def build(registry: Mapping[str, Requirement], results: Iterable[Result]) -> dic
     }
 
 
+# Colour per status and per outcome. GitHub's Job Summary strips CSS, so markdown uses coloured
+# symbols (they render everywhere); the HTML report uses real colours.
+STATUS_ICON = {
+    "PASS": "🟢",
+    "FAIL": "🔴",
+    "FLAKY": "🟡",
+    "KNOWN DEFECT": "🟠",
+    "MANUAL": "⚪",
+    "SKIPPED": "⚪",
+    NOT_COVERED: "🟣",
+    NOT_RUN: "⚫",
+}
+OUTCOME_ICON = {
+    "passed": "🟢",
+    "failed": "🔴",
+    "flaky": "🟡",
+    "known-defect": "🟠",
+    "manual": "⚪",
+    "skipped": "⚪",
+}
+STATUS_COLOUR = {  # background, text
+    "PASS": ("#dafbe1", "#116329"),
+    "FAIL": ("#ffebe9", "#a40e26"),
+    "FLAKY": ("#fff8c5", "#7d4e00"),
+    "KNOWN DEFECT": ("#fff1e5", "#953800"),
+    "MANUAL": ("#f6f8fa", "#57606a"),
+    "SKIPPED": ("#f6f8fa", "#57606a"),
+    NOT_COVERED: ("#fbefff", "#6e40c9"),
+    NOT_RUN: ("#eaeef2", "#24292f"),
+}
+OUTCOME_STATUS = {
+    "passed": "PASS",
+    "failed": "FAIL",
+    "flaky": "FLAKY",
+    "known-defect": "KNOWN DEFECT",
+    "manual": "MANUAL",
+    "skipped": "SKIPPED",
+}
+
+
+def badge(status: str) -> str:
+    """``🟢 **PASS**`` for markdown tables."""
+    return f"{STATUS_ICON.get(status, '')} **{status}**".strip() if status else ""
+
+
+def outcome_text(outcome: str) -> str:
+    return f"{OUTCOME_ICON.get(outcome, '')} {outcome}".strip()
+
+
+def counts_line(counts: Mapping[str, int]) -> str:
+    return " · ".join(f"{OUTCOME_ICON.get(k, '')} **{k}** {v}" for k, v in sorted(counts.items())) or "no scenarios ran"
+
+
 def to_markdown(title: str, matrix: Mapping[str, Any]) -> str:
     lines = [f"## Traceability - {title}", ""]
-    counts = matrix["counts"]
-    lines.append(" · ".join(f"**{k}** {v}" for k, v in sorted(counts.items())) or "no scenarios ran")
+    lines.append(counts_line(matrix["counts"]))
     lines += ["", "| Requirement | Risk | Scenarios | Status |", "|---|---|---|---|"]
     for row in matrix["requirements"]:
-        names = "<br>".join(f"{s['name']} ({s['outcome']})" for s in row["scenarios"]) or "-"
-        lines.append(f"| {row['id']} {row['title']} | {row['risk']} | {names} | **{row['status']}** |")
+        names = "<br>".join(f"{outcome_text(s['outcome'])} {s['name']}" for s in row["scenarios"]) or "-"
+        lines.append(f"| {row['id']} {row['title']} | {row['risk']} | {names} | {badge(row['status'])} |")
     if matrix["untraced"]:
         lines += ["", "Scenarios without a requirement:", ""]
-        lines += [f"- {s['name']} ({s['outcome']})" for s in matrix["untraced"]]
+        lines += [f"- {outcome_text(s['outcome'])} {s['name']}" for s in matrix["untraced"]]
+    lines += ["", "🟢 pass · 🔴 fail · 🟡 flaky · 🟠 known defect · ⚪ skipped/manual · 🟣 not covered"]
     return "\n".join(lines) + "\n"
+
+
+HTML_STYLE = """
+body { font-family: system-ui, -apple-system, Segoe UI, sans-serif; margin: 24px; color: #1f2328; }
+h1 { font-size: 22px; } table { border-collapse: collapse; width: 100%; margin: 16px 0; }
+th, td { border: 1px solid #d0d7de; padding: 8px 10px; text-align: left; vertical-align: top; }
+th { background: #f6f8fa; } .status { font-weight: 600; white-space: nowrap; text-align: center; }
+.pill { display: inline-block; border-radius: 12px; padding: 2px 10px; margin: 2px 4px 2px 0; font-weight: 600; }
+.scenario { display: block; margin: 2px 0; }
+"""
+
+
+def colour_cell(status: str, text: str | None = None) -> str:
+    background, colour = STATUS_COLOUR.get(status, ("#ffffff", "#1f2328"))
+    return f'<td class="status" style="background:{background};color:{colour}">{escape(text or status)}</td>'
+
+
+def pill(status: str, text: str) -> str:
+    background, colour = STATUS_COLOUR.get(status, ("#ffffff", "#1f2328"))
+    return f'<span class="pill" style="background:{background};color:{colour}">{escape(text)}</span>'
+
+
+def to_html(title: str, matrix: Mapping[str, Any]) -> str:
+    """A self-contained page with real colours: open reports/report.html in any browser."""
+    counts = "".join(pill(OUTCOME_STATUS.get(k, ""), f"{k} {v}") for k, v in sorted(matrix["counts"].items()))
+    rows = []
+    for row in matrix["requirements"]:
+        scenarios = (
+            "".join(
+                f'<span class="scenario">{pill(OUTCOME_STATUS.get(sc["outcome"], ""), sc["outcome"])}'
+                f"{escape(sc['name'])}</span>"
+                for sc in row["scenarios"]
+            )
+            or "-"
+        )
+        rows.append(
+            f"<tr><td><b>{escape(row['id'])}</b> {escape(row['title'])}</td><td>{escape(row['risk'])}</td>"
+            f"<td>{scenarios}</td>{colour_cell(row['status'])}</tr>"
+        )
+    return (
+        f'<!doctype html><html lang="en"><head><meta charset="utf-8"><title>{escape(title)}</title>'
+        f"<style>{HTML_STYLE}</style></head><body><h1>Traceability - {escape(title)}</h1>"
+        f"<p>{counts or 'no scenarios ran'}</p><table><tr><th>Requirement</th><th>Risk</th><th>Scenarios</th>"
+        f"<th>Status</th></tr>{''.join(rows)}</table></body></html>\n"
+    )

@@ -235,10 +235,12 @@ jobs:
           pattern: reports-*
           path: all-reports
       - name: Merge every run into one quality matrix (fails on any unexpected failure)
-        run: python3 -m bddkit.matrix all-reports/*/traceability.json | tee quality-matrix.md >> "$GITHUB_STEP_SUMMARY"
+        run: python3 -m bddkit.matrix all-reports/*/traceability.json --html quality-matrix.html | tee quality-matrix.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
           name: quality-matrix
-          path: quality-matrix.md
+          path: |
+            quality-matrix.md
+            quality-matrix.html
           retention-days: 30
