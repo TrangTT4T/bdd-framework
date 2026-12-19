@@ -134,7 +134,10 @@ def load_project(projects_dir: Path, name: str, env: str = "") -> Project:
     serve_dir = (folder / str(serve)).resolve() if serve else None
     if serve_dir is not None and not serve_dir.is_dir():
         raise ProjectError(f"{name}: serve folder {serve_dir} does not exist")
-    tag_rules = str(raw.get("tag_rules", "strict"))
+    tag_rules = raw.get("tag_rules", "strict")
+    if isinstance(tag_rules, bool):  # YAML reads a bare off / on as False / True
+        tag_rules = "strict" if tag_rules else "off"
+    tag_rules = str(tag_rules)
     if tag_rules not in {"strict", "off"}:
         raise ProjectError(f"{name}: tag_rules is 'strict' or 'off', got {tag_rules!r}")
     data = {str(k): "" if v is None else str(v) for k, v in (raw.get("data") or {}).items()}

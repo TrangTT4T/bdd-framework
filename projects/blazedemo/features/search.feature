@@ -21,7 +21,10 @@ Feature: Finding flights
       | Paris  | Rome   |
       | Boston | London |
 
-  @smoke @risk-medium @REQ-BLAZE-05 @phone
+  # @not-webkit: the site has no <meta name="viewport">, so a phone shows it zoomed out and
+  # Playwright's WebKit touch emulation misses the button (CI, Dec 2026). Covered on Chromium
+  # (Pixel 7) instead; re-check on WebKit after a Playwright upgrade.
+  @smoke @risk-medium @REQ-BLAZE-05 @phone @not-webkit
   Scenario: Searching by touch on a phone
     When I select "Portland" from "Departure city"
     And I tap "Find Flights"

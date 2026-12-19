@@ -36,7 +36,11 @@ STATIC_MARKERS = {
     "ios": "runs only in the iOS app",
     "mobile-app": "runs only in the native app (Android or iOS)",
     "phone": "web: runs in a phone-sized touch-screen browser context",
+    "not-chromium": "skipped on Chromium (a known tool limitation, explained in the scenario)",
+    "not-firefox": "skipped on Firefox (a known tool limitation, explained in the scenario)",
+    "not-webkit": "skipped on WebKit (a known tool limitation, explained in the scenario)",
 }
+BROWSER_LIMIT_PREFIX = "not-"
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -139,6 +143,9 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
         for defect in sorted(t for t in tags if t.startswith("defect-")):
             reason = settings.project.known_defects.get(defect.removeprefix("defect-"), "known defect")
             item.add_marker(pytest.mark.xfail(reason=f"{defect}: {reason}", strict=True))
+        if settings.platform == "web" and f"{BROWSER_LIMIT_PREFIX}{settings.browser}" in tags:
+            # Skipped, not deselected: the report shows it was NOT verified on this browser.
+            item.add_marker(pytest.mark.skip(reason=f"@not-{settings.browser}: known tool limitation"))
         item.user_properties.append(("bdd_scenario", scenario_name(item)))
         item.user_properties.append(("bdd_tags", sorted(tags)))
         (keep if runs_on(tags, settings.platform) else dropped).append(item)

@@ -129,14 +129,15 @@ class WebDriver(UiDriver):
         try:
             element.tap(trial=True, timeout=TAP_PROBE_MS)  # actionability + hit-target check only
         except PlaywrightTimeoutError as error:
-            if not _whole_page_intercepts(str(error)):
-                raise
-            # WebKit on a page without <meta name="viewport"> (zoomed out on a phone): its hit test
-            # reports the whole <html> as covering the element. A real overlay is a smaller
-            # element (a dialog, a banner) and still fails above.
-            log.warning("'%s': WebKit hit test blames <html> (page has no viewport meta?); tapping anyway", target)
-            element.tap(force=True)
-            return
+            if _whole_page_intercepts(str(error)):
+                # Seen with WebKit on pages without <meta name="viewport">: the page is zoomed out and
+                # the emulated touch lands elsewhere. Forcing the tap does not help (it misses too),
+                # so say what is wrong instead of failing later with a confusing assertion.
+                raise ElementNotFoundError(
+                    f"cannot tap '{target}': the browser says the whole <html> page covers it. With WebKit "
+                    "this happens on pages without <meta name='viewport'> (zoomed out on a phone). Tag the "
+                    "scenario @not-webkit (a tool limitation) or use --device with chromium."
+                ) from None
         element.tap()
 
     def _has_touch(self) -> bool:

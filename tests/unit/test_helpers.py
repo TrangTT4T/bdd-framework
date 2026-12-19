@@ -128,3 +128,56 @@ def test_only_the_root_element_counts_as_a_webkit_hit_test_glitch() -> None:
     assert _whole_page_intercepts(glitch)
     assert not _whole_page_intercepts(overlay)
     assert not _whole_page_intercepts("Timeout 3000ms exceeded")
+
+
+def test_a_not_browser_tag_skips_only_on_that_browser(tmp_path: Path) -> None:
+    import subprocess
+    import sys
+
+    root = Path(__file__).resolve().parents[2]
+    project = tmp_path / "p"
+    (project / "features").mkdir(parents=True)
+    (project / "project.yaml").write_text("base_url: https://example.invalid\ntag_rules: off\n", encoding="utf-8")
+    (project / "features" / "x.feature").write_text(
+        "Feature: f\n  @not-webkit\n  Scenario: s\n    Given I open the home page\n", encoding="utf-8"
+    )
+
+    def run(*args: str) -> str:
+        result = subprocess.run(  # noqa: S603 - our own interpreter
+            [
+                sys.executable,
+                "-m",
+                "pytest",
+                "tests/test_scenarios.py",
+                "--project",
+                "p",
+                "-o",
+                f"projects_dir={tmp_path}",
+                "-q",
+                "-p",
+                "no:cacheprovider",
+                "--reruns",
+                "0",
+                "-rs",
+                *args,
+            ],
+            cwd=root,
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        return result.stdout + result.stderr
+
+    # The skip happens before any browser starts, so no WebKit is needed to check it.
+    assert "1 skipped" in run("--browser", "webkit")
+    assert "@not-webkit: known tool limitation" in run("--browser", "webkit")
+    assert "1 test collected" in run("--browser", "firefox", "--co")
+
+
+def test_tag_rules_off_in_yaml_is_understood(tmp_path: Path) -> None:
+    from bddkit.project import load_project
+
+    (tmp_path / "p").mkdir()
+    (tmp_path / "p" / "project.yaml").write_text("base_url: x\ntag_rules: off\n", encoding="utf-8")
+    assert load_project(tmp_path, "p").tag_rules == "off"

@@ -149,6 +149,7 @@ Sai quy tắc thì dừng ngay lúc collect, kèm danh sách lỗi.
 | `@phone` | web: chạy trong khung màn hình điện thoại có cảm ứng |
 | `@defect-BUG-1` | lỗi đã biết (khai báo ở `known_defects`): *strict xfail*; lỗi được sửa thì test đỏ để nhắc cập nhật |
 | `@manual` | chưa tự động hoá: skip, hiện là MANUAL trong traceability |
+| `@not-webkit`, `@not-firefox`, `@not-chromium` | giới hạn đã biết của công cụ trên trình duyệt đó: skip kèm lý do, hiện là SKIPPED (không bao giờ tính là PASS); ghi lý do bằng comment trên kịch bản |
 
 ## Khi cần logic riêng: page object
 
