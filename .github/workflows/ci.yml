@@ -194,9 +194,11 @@ jobs:
         with:
           node-version: "22"
       - name: Install Appium, its Android driver and the Python client
+        # Server and driver pinned together: a driver release can require a newer server major
+        # (uiautomator2 10.x needs Appium ^4). Update both in one commit.
         run: |
-          npm install -g appium@2
-          appium driver install uiautomator2
+          npm install -g appium@4.1.0
+          appium driver install --source=npm appium-uiautomator2-driver@10.8.8
           pip install -r requirements-mobile.txt
       - name: Start the Appium server
         run: |
