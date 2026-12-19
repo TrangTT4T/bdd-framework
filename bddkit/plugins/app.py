@@ -97,6 +97,7 @@ def _mobile_app(
     driver = start_session(settings.appium_server, settings.platform, capabilities)
     driver.implicitly_wait(0)  # every wait is explicit (eventually): implicit waits hide timing
     ui = MobileDriver(driver, settings.platform, locators, settings.timeout_ms)
+    ui.bring_app_to_front(capabilities)
     app = App(settings.project, settings, ui, data, driver=driver)
     request.node.stash[APP_KEY] = app
     try:

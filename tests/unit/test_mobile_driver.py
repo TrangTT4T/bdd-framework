@@ -130,3 +130,16 @@ def test_a_failed_check_says_what_the_screen_shows() -> None:
         AssertionError, match=r"screen: \.SetupWizardActivity; it shows \['Welcome to Android', 'Start'\]"
     ):
         ui.expect_text("Network & internet")
+
+
+def test_the_app_under_test_is_brought_to_the_front() -> None:
+    ui = driver({})
+    activated: list[str] = []
+    ui.driver.activate_app = activated.append
+    ui.driver.current_package = "com.google.android.apps.nexuslauncher"
+    ui.bring_app_to_front({"appium:appPackage": "com.android.settings"})
+    assert activated == ["com.android.settings"]
+    ui.driver.current_package = "com.android.settings"
+    ui.bring_app_to_front({"appium:appPackage": "com.android.settings"})
+    ui.bring_app_to_front({"appium:app": "builds/app.apk"})
+    assert activated == ["com.android.settings"], "no second activation; nothing to do for an app path"

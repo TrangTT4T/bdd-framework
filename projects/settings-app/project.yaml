@@ -13,7 +13,8 @@ appium:
     appium:automationName: UiAutomator2
     appium:appPackage: com.android.settings
     appium:appActivity: .Settings
-    appium:noReset: true
+    appium:noReset: true          # keep the system app's data
+    appium:forceAppLaunch: true   # ...but always start it, even with noReset
     appium:newCommandTimeout: 120
   ios:
     platformName: iOS

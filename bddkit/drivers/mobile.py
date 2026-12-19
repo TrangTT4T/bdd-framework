@@ -118,6 +118,22 @@ class MobileDriver(UiDriver):
         )
         return found[nth - 1]
 
+    def bring_app_to_front(self, capabilities: dict[str, Any]) -> None:
+        """Make sure the app under test, not the home screen, is in front after the session starts.
+
+        Appium normally launches it; when it does not (seen with noReset on a fresh emulator),
+        every step would fail with "not found" on the launcher.
+        """
+        app_id = capabilities.get("appium:appPackage") or capabilities.get("appium:bundleId")
+        if not app_id:
+            return  # an "app" path: Appium installs and starts it; nothing to compare with
+        if self.platform == "android":
+            in_front = str(getattr(self.driver, "current_package", "") or "")
+            if in_front == app_id:
+                return
+            log.warning("%s is not in front after the session started (%s is); activating it", app_id, in_front)
+        self.driver.activate_app(app_id)
+
     # --- navigation ---------------------------------------------------------
     def open(self, path_or_url: str) -> None:
         """Mobile: 'open' starts an activity (Android ``package/.Activity``) or a deep link."""
