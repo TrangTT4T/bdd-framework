@@ -102,6 +102,11 @@ def defect_fingerprint(project: str, defect: str) -> str:
 XPASS = "[XPASS(strict)] "
 
 
+def case_key(label: str) -> str:
+    """``blazedemo-chromium · Purchase page`` -> a short stable key (target + scenario)."""
+    return hashlib.sha256(label.encode()).hexdigest()[:10]
+
+
 def defect_ids(tags: Iterable[str]) -> list[str]:
     return sorted(t.removeprefix("defect-") for t in tags if t.startswith("defect-"))
 
@@ -394,8 +399,16 @@ def plan(
             "errors": sorted(known | failure.error_keys())[-50:],
             "targets": sorted(set(old.get("targets", [])) | {t.split(" ")[0] for t in failure.targets}),
         }
+        new_cases: set[str] = set()
         if failure.defect:
+            # A known defect's message is its fixed description: what is new is a scenario or a
+            # target it shows on, not a different step or error text.
             state["scenarios"] = sorted(set(old.get("scenarios", [])) | set(failure.scenarios))
+            cases = {case_key(label) for label in failure.targets}
+            if "cases" in old:  # issues opened before cases were recorded start counting now
+                new_cases = cases - set(old["cases"])
+            state["cases"] = sorted(set(old.get("cases", [])) | cases)
+            state["errors"] = []
         text = block(failure, state, context)
         if issue is None:
             if new >= max_new:
@@ -419,7 +432,7 @@ def plan(
                 Action("reopen", failure.fingerprint, issue["title"], number, body, comment=comment, url=url)
             )
             continue
-        fresh = failure.error_keys() - known
+        fresh = new_cases if failure.defect else failure.error_keys() - known
         comment = ""
         if failure.outcome == "fixed" and not already_counted and old.get("fixed_run") != context.run_id:
             state["fixed_run"] = context.run_id

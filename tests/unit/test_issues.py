@@ -353,3 +353,33 @@ def test_scenario_failures_and_known_defects_live_side_by_side() -> None:
         "[bdd] shop: Find a flight fails",
         "[bdd] shop: known defect BLAZE-1 - The purchase page shows a fixed flight",
     ]
+
+
+def test_a_known_defect_comments_only_for_a_new_scenario_or_target() -> None:
+    gh = FakeGitHub()
+    first = [run("blaze-chromium", {**defect_result("Purchase page price", "known-defect"), "step": ""})]
+    dsync(gh, first, CTX1)
+    same_case_now_with_step = [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))]
+    dsync(gh, same_case_now_with_step, CTX2)
+    assert 1 not in gh.comments, "a step or error text that changed is not a new case"
+    more = [
+        run("blaze-chromium", defect_result("Purchase page price", "known-defect")),
+        run("blaze-webkit", defect_result("Purchase page price", "known-defect")),
+    ]
+    dsync(gh, more, Context("o/r", "103", "u"))
+    assert len(gh.comments[1]) == 1
+    assert "blaze-webkit" in gh.comments[1][0]
+
+
+def test_older_known_defect_issues_without_cases_get_no_comment_once() -> None:
+    gh = FakeGitHub()
+    runs = [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))]
+    dsync(gh, runs, CTX1)
+    body = gh.store[1]["body"]
+    state = issues.read_state(body)
+    del state["cases"]
+    gh.store[1]["body"] = issues.STATE.sub(lambda _: f"<!-- bddkit:state {json.dumps(state)} -->", body)
+    more = [*runs, run("blaze-webkit", defect_result("Purchase page price", "known-defect"))]
+    dsync(gh, more, CTX2)
+    assert 1 not in gh.comments, "no comment while cases are first recorded"
+    assert "cases" in issues.read_state(gh.store[1]["body"])
