@@ -102,8 +102,8 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         outcome,
         message.strip()[:300],
         feature=str(props.get("bdd_feature", "")),
-        step=str(props.get("bdd_failed_step", "")) if outcome in traceability.PROBLEM_OUTCOMES else "",
-        evidence=str(props.get("bdd_evidence", "")) if outcome in traceability.PROBLEM_OUTCOMES else "",
+        step=str(props.get("bdd_failed_step", "")) if outcome in traceability.STEP_OUTCOMES else "",
+        evidence=str(props.get("bdd_evidence", "")) if outcome in traceability.STEP_OUTCOMES else "",
         duration=duration,
     )
 

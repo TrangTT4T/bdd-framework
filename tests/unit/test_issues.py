@@ -264,7 +264,9 @@ REASON = "defect-BLAZE-1: The purchase page shows a fixed flight"
 
 def defect_result(name: str, outcome: str, tags: list[str] = DEFECT_TAGS) -> dict[str, Any]:
     message = {"known-defect": REASON, "failed": f"[XPASS(strict)] {REASON}"}.get(outcome, "")
-    return {**result(name, outcome, message), "tags": tags, "evidence": ""}
+    step = 'Then "Price" should show "{flight price}"' if outcome == "known-defect" else ""
+    evidence = "evidence/test_purchase" if outcome == "known-defect" else ""
+    return {**result(name, outcome, message, step), "tags": tags, "evidence": evidence}
 
 
 def dsync(gh: FakeGitHub, runs: list[dict[str, Any]], ctx: Context, **kw: Any) -> list[issues.Action]:
@@ -289,6 +291,8 @@ def test_a_known_defect_gets_one_issue_for_all_its_scenarios_and_targets() -> No
     assert "Still reproduces" in issue["body"]
     assert "blaze-webkit · Purchase page price" in issue["body"]
     assert '-m "defect-BLAZE-1"' in issue["body"]
+    assert '| 🟠 known-defect | Then "Price" should show "{flight price}" |' in issue["body"]
+    assert "`evidence/test_purchase` (run artifacts)" in issue["body"]
 
     assert [a.kind for a in dsync(gh, runs, CTX2)] == ["update"]
     assert len(gh.store) == 1, "no duplicate on the next run"

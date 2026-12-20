@@ -55,6 +55,8 @@ class Result:
 
 # Outcomes worth a closer look: the "Problems" section of every report, and the issue sync.
 PROBLEM_OUTCOMES = ("failed", "flaky")
+# Outcomes whose failed step and evidence are kept: a known defect fails at a step too.
+STEP_OUTCOMES = (*PROBLEM_OUTCOMES, "known-defect")
 
 
 def status(outcomes: Iterable[str]) -> str:

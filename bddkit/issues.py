@@ -304,14 +304,15 @@ def defect_block(failure: Failure, state: Mapping[str, Any], context: Context) -
         + (f" on `{context.ref}` @ `{context.sha}`" if context.sha else "")
         + f" · seen in **{state['count']}** run(s) · first in {state.get('first_run') or '-'}",
         "",
-        "| Target · Scenario | Outcome | Failed step | Error |",
-        "|---|---|---|---|",
+        "| Target · Scenario | Outcome | Failed step | Error | Evidence |",
+        "|---|---|---|---|---|",
     ]
     for label, result in sorted(failure.targets.items()):
         outcome = "🟢 passed (fixed?)" if result["outcome"] == "fixed" else "🟠 known-defect"
+        evidence = f"`{result['evidence']}` (run artifacts)" if result.get("evidence") else "-"
         lines.append(
             f"| {_cell(label)} | {outcome} | {_cell(result.get('step') or '-')} "
-            f"| {_cell(result.get('message') or '-')} |"
+            f"| {_cell(result.get('message') or '-')} | {evidence} |"
         )
     lines += [
         "",
