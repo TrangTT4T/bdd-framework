@@ -149,6 +149,7 @@ def pytest_bdd_step_error(
 ) -> None:
     """Business-level evidence of the failed step: screenshot, page source (masked), JSON."""
     log.error("FAILED STEP: %s %s -> %s: %s", step.keyword, step.name, type(exception).__name__, exception)
+    request.node.user_properties.append(("bdd_failed_step", f"{step.keyword} {step.name}"))
     app = request.node.stash.get(APP_KEY, None)
     if app is not None:
         _save_evidence(request, app, scenario, step, exception)
@@ -158,6 +159,7 @@ def pytest_bdd_step_error(
 def _save_evidence(request: pytest.FixtureRequest, app: App, scenario: Any, step: Any, exception: Exception) -> None:
     folder = Path(request.config.rootpath, "reports", "evidence", slug(request.node.name))
     folder.mkdir(parents=True, exist_ok=True)
+    request.node.user_properties.append(("bdd_evidence", f"evidence/{folder.name}"))
     base = slug(f"{step.keyword}_{step.name}", limit=60)
     secrets = app.data.secrets()
     try:

@@ -122,6 +122,18 @@ def scenario_name(item: pytest.Item) -> str:
     return f"{name} [{params}]" if params else name
 
 
+def feature_name(item: pytest.Item) -> str:
+    """The ``Feature:`` title, the same on every machine (the docstring holds the file path,
+    which differs between the container and the runner), else the file name."""
+    from pytest_bdd.scenario import scenario_wrapper_template_registry
+
+    template = scenario_wrapper_template_registry.get(getattr(item, "obj", None))
+    if template is not None:
+        return template.feature.name or Path(template.feature.filename).name
+    doc = getattr(getattr(item, "obj", None), "__doc__", None) or ""
+    return Path(doc.split(": ", 1)[0]).name if ": " in doc else ""
+
+
 def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item]) -> None:
     settings = settings_of(config)
     registry = config.stash[REGISTRY_KEY]
@@ -148,6 +160,7 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
             item.add_marker(pytest.mark.skip(reason=f"@not-{settings.browser}: known tool limitation"))
         item.user_properties.append(("bdd_scenario", scenario_name(item)))
         item.user_properties.append(("bdd_tags", sorted(tags)))
+        item.user_properties.append(("bdd_feature", feature_name(item)))
         (keep if runs_on(tags, settings.platform) else dropped).append(item)
     if problems:
         raise pytest.UsageError(

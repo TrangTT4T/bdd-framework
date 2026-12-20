@@ -7,7 +7,9 @@
 #                   (pull requests: smoke scenarios, first target of each project)
 #   e2e (matrix)    build the test-runner image, run one project on one browser/device inside it
 #   android         settings-app on an Android emulator through Appium (nightly, or "Run workflow")
-#   quality-matrix  merge every run's traceability; fails on any unexpected failure or empty run
+#   quality-matrix  merge every run's traceability; fails on any unexpected failure or empty run;
+#                   opens ONE issue per failing scenario (updates it on later runs, closes it when
+#                   it passes again). Pull requests only print what they would do.
 #
 # Secrets: put the content of your .env (see .env.example) into ONE repository
 # secret named BDD_ENV_FILE. It is written to a file at run time, never echoed, never in the image.
@@ -47,6 +49,10 @@ on:
         description: Fail a job when a test failed and then passed on its rerun
         type: boolean
         default: false
+      issues:
+        description: Open/update a GitHub issue per failing scenario (off = dry run)
+        type: boolean
+        default: true
 
 permissions:
   contents: read
@@ -228,6 +234,9 @@ jobs:
     if: ${{ always() && needs.quality.result != 'skipped' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write  # bddkit.issues: one issue per failing scenario
     steps:
       - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
@@ -236,6 +245,19 @@ jobs:
           path: all-reports
       - name: Merge every run into one quality matrix (fails on any unexpected failure)
         run: python3 -m bddkit.matrix all-reports/*/traceability.json --html quality-matrix.html | tee quality-matrix.md >> "$GITHUB_STEP_SUMMARY"
+      - name: One issue per failing scenario (no duplicates; closed again when it passes)
+        if: ${{ !cancelled() }}
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          EVENT: ${{ github.event_name }}
+          ISSUES: ${{ inputs.issues }}
+        run: |
+          shopt -s nullglob
+          reports=(all-reports/*/traceability.json)
+          args=()
+          # Pull requests (and forks) never write: they show what would change.
+          if [ "$EVENT" = pull_request ] || [ "$ISSUES" = false ]; then args+=(--dry-run); else args+=(--close-fixed); fi
+          python3 -m bddkit.issues "${reports[@]}" "${args[@]}" | tee issues.md >> "$GITHUB_STEP_SUMMARY"
       - uses: actions/upload-artifact@v7
         if: ${{ !cancelled() }}
         with:
@@ -243,4 +265,5 @@ jobs:
           path: |
             quality-matrix.md
             quality-matrix.html
+            issues.md
           retention-days: 30

@@ -14,7 +14,7 @@ from html import escape
 from pathlib import Path
 from typing import Any
 
-from bddkit.traceability import HTML_STYLE, badge, colour_cell, counts_line
+from bddkit.traceability import HTML_STYLE, OUTCOME_ICON, badge, colour_cell, counts_line
 
 
 def merge(paths: list[Path]) -> tuple[str, bool]:
@@ -48,9 +48,27 @@ def merge(paths: list[Path]) -> tuple[str, bool]:
         executed = sum(v for k, v in counts.items() if k not in {"skipped", "manual"})
         if counts.get("failed") or executed == 0:
             ok = False
+    lines += problems_section(paths)
     lines.append("")
     lines.append("Result: " + ("🟢 **OK**" if ok else "🔴 **NOT OK** - a run failed or executed no scenario"))
     return "\n".join(lines) + "\n", ok
+
+
+def problems_section(paths: list[Path]) -> list[str]:
+    """Every failing or flaky scenario once, with the targets it failed on."""
+    from bddkit.issues import collect, load_runs
+
+    found = collect(load_runs(paths), ("failed", "flaky"))
+    if not found:
+        return []
+    lines = ["", "### Problems", "", "| Scenario | Targets | First error |", "|---|---|---|"]
+    for f in sorted(found, key=lambda f: (f.outcome != "failed", f.project, f.scenario)):
+        first = next(iter(sorted(f.targets.items())))[1]
+        error = " ".join((first.get("message") or "-").split())[:160].replace("|", "\\|")
+        targets = ", ".join(f"{OUTCOME_ICON[r['outcome']]} {label}" for label, r in sorted(f.targets.items()))
+        name = f"{f.project}: {f.scenario}".replace("|", "\\|")
+        lines.append(f"| {name} | {targets} | {error} |")
+    return lines
 
 
 def merge_html(paths: list[Path]) -> str:

@@ -185,8 +185,38 @@ BDD_PROJECT=blazedemo docker compose -f docker/compose.yaml run --rm tests -n 4 
 4. **android**: `settings-app` trên emulator Android qua Appium (chạy hằng đêm, hoặc chọn `android` khi Run workflow).
 5. **quality-matrix**: gộp traceability mọi lần chạy vào một bảng. Fail nếu có lỗi không mong đợi
    hoặc có lần chạy không thực thi kịch bản nào (skip hết không phải là pass).
+   Sau đó mở **một issue cho mỗi scenario fail** (xem bên dưới).
+
+### Report và issue tự động khi fail
+
+Mỗi report (`traceability.md`, `report.html`, Job Summary, `quality-matrix`) có:
+- tỉ lệ pass và thời gian chạy;
+- bảng **Problems**: scenario fail/flaky, **bước Gherkin bị lỗi**, dòng lỗi chính, thư mục evidence
+  (ảnh chụp, HTML/XML đã che secret, JSON).
+
+`python -m bddkit.issues all-reports/*/traceability.json` (bước cuối của job `quality-matrix`):
+
+| Tình huống | Việc làm |
+|---|---|
+| Scenario fail, chưa có issue | mở issue mới, label `bdd-failure` + `project:<tên>` |
+| Đã có issue đang mở | **không tạo thêm**: cập nhật số lần fail, target, run gần nhất; chỉ comment khi lỗi *mới* (lỗi khác, target khác) |
+| Issue đã đóng (completed) | mở lại + comment "failing again" |
+| Issue đóng kiểu *not planned* | giữ nguyên, không mở lại |
+| Scenario pass lại trên **mọi** target từng fail | comment rồi đóng issue |
+
+Chống trùng: mỗi issue có một mã ẩn `<!-- bddkit:fingerprint=… -->` tính từ `project + Feature + Scenario`
+(các dòng của một Scenario Outline dùng chung một issue). Issue được tìm lại theo label, không qua
+search (search có độ trễ), nên chạy lại job hay re-run cũng không tạo trùng. Chữ bạn tự viết thêm
+ngoài khối của bddkit trong issue được giữ nguyên.
+
+Không mở issue cho: known defect (`@defect-…`, đã được theo dõi), flaky (thêm `--flaky` nếu muốn),
+pull request (chỉ in ra những gì *sẽ* làm). Tối đa 10 issue mới mỗi lần chạy (`--max-new`), để
+một website sập không mở 40 issue. Tắt khi Run workflow: bỏ chọn `issues`.
+Xem trước, không ghi gì: thêm `--dry-run`.
+
+Lưu ý: nếu ai đó gỡ label `bdd-failure` khỏi issue thì bddkit không thấy nó nữa và sẽ mở issue mới.
 
 Run workflow thủ công: chọn `project`, `targets` (default, all, chromium, firefox, webkit, Pixel 7,
-iPhone 15), `suite`, `env`, `android`, `fail_on_flaky`. Secret: tạo **Settings → Secrets → Actions →
+iPhone 15), `suite`, `env`, `android`, `fail_on_flaky`, `issues`. Secret: tạo **Settings → Secrets → Actions →
 `BDD_ENV_FILE`** với nội dung file `.env`.
 JUnit XML có sẵn cho Jenkins, GitLab, Azure DevOps.

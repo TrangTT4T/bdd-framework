@@ -23,7 +23,7 @@ UiDriver                      bddkit/drivers/base.py: one contract
 
 pytest plugins (`bddkit/plugins/`) connect this to pytest: choosing the project, loading its
 steps, tag rules, the `app` fixture, failure evidence, reporting. Pure logic (`project`, `locators`,
-`rules`, `traceability`, `flaky`, `evidence`, `waiting`, `plan`, `matrix`) has no pytest or browser
+`rules`, `traceability`, `flaky`, `evidence`, `waiting`, `plan`, `matrix`, `issues`) has no pytest or browser
 in it and is unit-tested offline.
 
 ## Scenario life cycle
@@ -53,6 +53,7 @@ in it and is unit-tested offline.
 | 8 | No fixed sleeps: auto-waiting assertions, polling with a deadline, `eventually()` for mobile | fast when the system is fast, patient when it is slow, and the failure shows the last value |
 | 9 | Network allow-list per project | third-party scripts (ads, trackers) are the main source of slowness and flakiness on public sites |
 | 10 | Docker image pinned by digest; CI matrix project × target; merged quality matrix | the same browsers everywhere; one table answers "is it releasable?" |
+| 11 | One GitHub issue per failing scenario, found again by a hidden fingerprint (project + feature + scenario), updated instead of duplicated, closed when it passes on every target it failed on | failures reach the backlog without anyone copying logs, and without a pile of duplicates |
 
 ## Inherited from ATEST03-unit5-mock
 

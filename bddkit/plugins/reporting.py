@@ -18,7 +18,7 @@ import pytest
 
 from bddkit import traceability
 from bddkit.evidence import JsonLineFormatter, RedactingFilter, reset_folder, write_manifest
-from bddkit.flaky import RERUN, FlakyTracker
+from bddkit.flaky import RERUN, FlakyTracker, first_line
 from bddkit.plugins.core import REGISTRY_KEY, settings_of
 from bddkit.project import TestData
 
@@ -90,9 +90,21 @@ def pytest_runtest_logreport(report: pytest.TestReport) -> None:
         outcome = "manual"
     if report.failed or report.skipped:
         longrepr = report.longrepr
-        message = message or (str(longrepr[2]) if isinstance(longrepr, tuple) else report.longreprtext[-300:])
+        message = message or (str(longrepr[2]) if isinstance(longrepr, tuple) else first_line(report.longreprtext))
+    if outcome == "flaky":
+        message = tracker.flaky.get(report.nodeid, "")
+    previous = config.stash[RESULTS_KEY].get(report.nodeid)
+    duration = report.duration + (previous.duration if previous else 0.0)
     config.stash[RESULTS_KEY][report.nodeid] = traceability.Result(
-        report.nodeid, str(props["bdd_scenario"]), tags, outcome, message.strip()[:300]
+        report.nodeid,
+        str(props["bdd_scenario"]),
+        tags,
+        outcome,
+        message.strip()[:300],
+        feature=str(props.get("bdd_feature", "")),
+        step=str(props.get("bdd_failed_step", "")) if outcome in traceability.PROBLEM_OUTCOMES else "",
+        evidence=str(props.get("bdd_evidence", "")) if outcome in traceability.PROBLEM_OUTCOMES else "",
+        duration=duration,
     )
 
 
