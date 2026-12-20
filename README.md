@@ -203,13 +203,17 @@ Mỗi report (`traceability.md`, `report.html`, Job Summary, `quality-matrix`) c
 | Issue đã đóng (completed) | mở lại + comment "failing again" |
 | Issue đóng kiểu *not planned* | giữ nguyên, không mở lại |
 | Scenario pass lại trên **mọi** target từng fail | comment rồi đóng issue |
+| Known defect (`@defect-BLAZE-1`, fail như dự kiến) | **một issue cho mỗi defect**, label `known-defect`, liệt kê mọi scenario và target bị ảnh hưởng; CI vẫn xanh |
+| Known defect đã được sửa (scenario pass bất ngờ, CI đỏ) | comment "looks fixed" vào **chính issue đó** (không mở issue mới), nhắc gỡ tag và mục `known_defects` |
+| Đã gỡ tag, scenario pass trên mọi target | đóng issue của defect |
 
 Chống trùng: mỗi issue có một mã ẩn `<!-- bddkit:fingerprint=… -->` tính từ `project + Feature + Scenario`
-(các dòng của một Scenario Outline dùng chung một issue). Issue được tìm lại theo label, không qua
+(các dòng của một Scenario Outline dùng chung một issue); với known defect là `project + mã defect`.
+Tắt issue cho known defect: `--no-known-defects`. Issue được tìm lại theo label, không qua
 search (search có độ trễ), nên chạy lại job hay re-run cũng không tạo trùng. Chữ bạn tự viết thêm
 ngoài khối của bddkit trong issue được giữ nguyên.
 
-Không mở issue cho: known defect (`@defect-…`, đã được theo dõi), flaky (thêm `--flaky` nếu muốn),
+Không mở issue cho: flaky (thêm `--flaky` nếu muốn),
 pull request (chỉ in ra những gì *sẽ* làm). Tối đa 10 issue mới mỗi lần chạy (`--max-new`), để
 một website sập không mở 40 issue. Tắt khi Run workflow: bỏ chọn `issues`.
 Xem trước, không ghi gì: thêm `--dry-run`.

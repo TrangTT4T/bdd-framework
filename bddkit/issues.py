@@ -19,8 +19,12 @@ issues are found again by their label, not by search (search is indexed late), s
 or a re-run finds the same issue. Text written by people above or below the bddkit block of the
 body is kept: only the block between the markers is rewritten.
 
-Known defects (@defect-ID, xfail) never open issues: they are already tracked. A scenario whose
-known defect got fixed fails strictly (XPASS) and does open one: remove the tag.
+Known defects (``known_defects`` in project.yaml, tag ``@defect-ID``, run as strict xfail) get
+ONE issue per defect too (labels ``bdd-failure``, ``known-defect``), listing every scenario and
+target it shows on; CI stays green for them. When the defect gets fixed its scenarios pass
+unexpectedly (strict XPASS, CI red): the defect's issue gets one "looks fixed, remove the tag"
+comment - no separate scenario issue. Once the tag is removed and its scenarios pass on every
+target, --close-fixed closes it. ``--no-known-defects`` turns this off.
 
 Needs GITHUB_TOKEN (or GH_TOKEN) with ``issues: write`` and GITHUB_REPOSITORY. --dry-run only
 reads and prints what it would do. Pure planning logic (``plan``) is separate from the GitHub
@@ -61,14 +65,22 @@ class Failure:
     scenario: str  # without the outline row
     tags: list[str]
     targets: dict[str, dict[str, Any]] = field(default_factory=dict)  # label -> result
+    defect: str = ""  # a known defect (@defect-ID): one issue per defect, for all its scenarios
+    description: str = ""
+    scenarios: dict[str, str] = field(default_factory=dict)  # scenario fingerprint -> name
 
     @property
     def fingerprint(self) -> str:
+        if self.defect:
+            return defect_fingerprint(self.project, self.defect)
         return fingerprint(self.project, self.feature, self.scenario)
 
     @property
     def outcome(self) -> str:
-        return "failed" if any(r["outcome"] == "failed" for r in self.targets.values()) else "flaky"
+        outcomes = {r["outcome"] for r in self.targets.values()}
+        if self.defect:
+            return "fixed" if outcomes == {"fixed"} else "known-defect"
+        return "failed" if "failed" in outcomes else "flaky"
 
     def error_keys(self) -> set[str]:
         return {error_key(label, r) for label, r in self.targets.items()}
@@ -81,6 +93,24 @@ def base_name(name: str) -> str:
 
 def fingerprint(project: str, feature: str, scenario: str) -> str:
     return hashlib.sha256(f"{project}\n{feature}\n{base_name(scenario)}".encode()).hexdigest()[:12]
+
+
+def defect_fingerprint(project: str, defect: str) -> str:
+    return hashlib.sha256(f"{project}\ndefect\n{defect}".encode()).hexdigest()[:12]
+
+
+XPASS = "[XPASS(strict)] "
+
+
+def defect_ids(tags: Iterable[str]) -> list[str]:
+    return sorted(t.removeprefix("defect-") for t in tags if t.startswith("defect-"))
+
+
+def defect_description(defect: str, message: str) -> str:
+    """``defect-BLAZE-1: Wrong flight`` (the xfail reason) -> ``Wrong flight``."""
+    prefix = f"defect-{defect}: "
+    text = message.removeprefix(XPASS)
+    return text[len(prefix) :].strip() if text.startswith(prefix) else ""
 
 
 def error_key(label: str, result: Mapping[str, Any]) -> str:
@@ -100,14 +130,25 @@ def load_runs(paths: Iterable[Path]) -> list[dict[str, Any]]:
     return runs
 
 
-def collect(runs: Iterable[Mapping[str, Any]], outcomes: Iterable[str] = ("failed",)) -> list[Failure]:
+def collect(
+    runs: Iterable[Mapping[str, Any]], outcomes: Iterable[str] = ("failed",), known_defects: bool = False
+) -> list[Failure]:
+    """Failing scenarios, one Failure each. With ``known_defects``: also one Failure per known
+    defect, for every scenario tagged with it that failed as expected (xfail) or passed
+    unexpectedly (strict XPASS: the defect looks fixed; outcome ``fixed``)."""
     wanted = set(outcomes)
     found: dict[str, Failure] = {}
     for run in runs:
         for result in run.get("results", []):
+            project = run.get("project", "")
+            defects = defect_ids(result.get("tags", []))
+            xpass = result["outcome"] == "failed" and (result.get("message") or "").startswith(XPASS)
+            if known_defects and defects and (result["outcome"] == "known-defect" or xpass):
+                for defect in defects:
+                    _add_defect(found, run, result, project, defect, xpass)
+                continue
             if result["outcome"] not in wanted:
                 continue
-            project = run.get("project", "")
             key = fingerprint(project, result.get("feature", ""), result["name"])
             failure = found.setdefault(
                 key, Failure(project, result.get("feature", ""), base_name(result["name"]), result.get("tags", []))
@@ -117,6 +158,20 @@ def collect(runs: Iterable[Mapping[str, Any]], outcomes: Iterable[str] = ("faile
                 label = f"{label} [{result['name'][len(failure.scenario) + 2 : -1]}]"
             failure.targets.setdefault(label, result)
     return list(found.values())
+
+
+def _add_defect(
+    found: dict[str, Failure], run: Mapping[str, Any], result: Mapping[str, Any], project: str, defect: str, xpass: bool
+) -> None:
+    key = defect_fingerprint(project, defect)
+    failure = found.setdefault(key, Failure(project, "", "", [], defect=defect))
+    failure.description = failure.description or defect_description(defect, result.get("message") or "")
+    failure.tags = sorted(set(failure.tags) | {t for t in result.get("tags", []) if t.startswith(("REQ-", "risk-"))})
+    scenario_key = fingerprint(project, result.get("feature", ""), result["name"])
+    failure.scenarios[scenario_key] = base_name(result["name"])
+    failure.targets.setdefault(
+        f"{run['label']} · {result['name']}", {**result, "outcome": "fixed" if xpass else "known-defect"}
+    )
 
 
 def passed_targets(runs: Iterable[Mapping[str, Any]]) -> dict[str, set[str]]:
@@ -162,11 +217,16 @@ class Context:
 
 
 def title(failure: Failure) -> str:
+    if failure.defect:
+        about = f" - {failure.description}" if failure.description else ""
+        return f"[bdd] {failure.project}: known defect {failure.defect}{about}"[:250]
     kind = "is flaky" if failure.outcome == "flaky" else "fails"
     return f"[bdd] {failure.project}: {failure.scenario} {kind}"[:250]
 
 
 def labels(failure: Failure) -> list[str]:
+    if failure.defect:
+        return [LABEL, "known-defect", f"project:{failure.project}"]
     extra = ["flaky"] if failure.outcome == "flaky" else []
     return [LABEL, f"project:{failure.project}", *extra]
 
@@ -178,6 +238,8 @@ def _cell(text: str, limit: int = 300) -> str:
 
 def block(failure: Failure, state: Mapping[str, Any], context: Context) -> str:
     """The part of the body bddkit owns; rewritten on every run."""
+    if failure.defect:
+        return defect_block(failure, state, context)
     requirements = ", ".join(t for t in failure.tags if t.startswith("REQ-")) or "-"
     risk = next((t.removeprefix("risk-") for t in failure.tags if t.startswith("risk-")), "-")
     lines = [
@@ -213,6 +275,55 @@ def block(failure: Failure, state: Mapping[str, Any], context: Context) -> str:
         "",
         "_Opened and updated by `bddkit.issues`. Closed automatically once the scenario passes again "
         "on every target above. Text you add outside this block is kept._",
+        "<!-- bddkit:end -->",
+    ]
+    return "\n".join(lines)
+
+
+def defect_block(failure: Failure, state: Mapping[str, Any], context: Context) -> str:
+    requirements = ", ".join(t for t in failure.tags if t.startswith("REQ-")) or "-"
+    risks = ", ".join(t.removeprefix("risk-") for t in failure.tags if t.startswith("risk-")) or "-"
+    status = (
+        "🟢 **Looks fixed**: every scenario below passed unexpectedly. Remove the tag "
+        f"`@defect-{failure.defect}` and the `{failure.defect}` entry under `known_defects` in "
+        f"`projects/{failure.project}/project.yaml`; the next run closes this issue."
+        if failure.outcome == "fixed"
+        else "🟠 **Still reproduces**: the scenarios below fail as expected (xfail), so CI stays green."
+    )
+    lines = [
+        "<!-- bddkit:start -->",
+        f"<!-- bddkit:fingerprint={failure.fingerprint} -->",
+        f"<!-- bddkit:state {json.dumps(state, sort_keys=True)} -->",
+        f"**Known defect** `{failure.defect}`: {failure.description or '-'}",
+        "",
+        f"**Project** `{failure.project}` · **Requirements** {requirements} · **Risk** {risks}",
+        "",
+        status,
+        "",
+        f"Last seen in {context.run_link()}"
+        + (f" on `{context.ref}` @ `{context.sha}`" if context.sha else "")
+        + f" · seen in **{state['count']}** run(s) · first in {state.get('first_run') or '-'}",
+        "",
+        "| Target · Scenario | Outcome | Failed step | Error |",
+        "|---|---|---|---|",
+    ]
+    for label, result in sorted(failure.targets.items()):
+        outcome = "🟢 passed (fixed?)" if result["outcome"] == "fixed" else "🟠 known-defect"
+        lines.append(
+            f"| {_cell(label)} | {outcome} | {_cell(result.get('step') or '-')} "
+            f"| {_cell(result.get('message') or '-')} |"
+        )
+    lines += [
+        "",
+        "Reproduce locally:",
+        "",
+        "```bash",
+        f'python -m pytest tests/test_scenarios.py --project {failure.project} -m "defect-{failure.defect}"',
+        "```",
+        "",
+        f"_Opened and updated by `bddkit.issues` for the known defect `{failure.defect}` "
+        "(`known_defects` in project.yaml, tag `@defect-…`). Closed automatically once the tag is removed "
+        "and its scenarios pass on every target above. Text you add outside this block is kept._",
         "<!-- bddkit:end -->",
     ]
     return "\n".join(lines)
@@ -282,6 +393,8 @@ def plan(
             "errors": sorted(known | failure.error_keys())[-50:],
             "targets": sorted(set(old.get("targets", [])) | {t.split(" ")[0] for t in failure.targets}),
         }
+        if failure.defect:
+            state["scenarios"] = sorted(set(old.get("scenarios", [])) | set(failure.scenarios))
         text = block(failure, state, context)
         if issue is None:
             if new >= max_new:
@@ -296,27 +409,47 @@ def plan(
             if issue.get("state_reason") == "not_planned":
                 actions.append(Action("skip-not-planned", failure.fingerprint, issue["title"], number, url=url))
                 continue
-            comment = f"🔴 Failing again in {run_ref}: reopened.\n\n{_targets_list(failure)}"
+            if failure.outcome == "fixed":  # closed, and fixed indeed: just keep the record
+                actions.append(Action("update", failure.fingerprint, issue["title"], number, body, url=url))
+                continue
+            again = "Still reproduces" if failure.defect else "Failing again"
+            comment = f"{_icon(failure)} {again} in {run_ref}: reopened.\n\n{_targets_list(failure)}"
             actions.append(
                 Action("reopen", failure.fingerprint, issue["title"], number, body, comment=comment, url=url)
             )
             continue
         fresh = failure.error_keys() - known
         comment = ""
-        if fresh and not already_counted:
-            comment = f"🔴 A new failure in {run_ref}:\n\n{_targets_list(failure)}"
+        if failure.outcome == "fixed" and not already_counted and old.get("fixed_run") != context.run_id:
+            state["fixed_run"] = context.run_id
+            body = body_with_block(issue.get("body") or "", block(failure, state, context))
+            comment = (
+                f"🟢 `{failure.defect}` looks fixed in {run_ref}: its scenarios passed unexpectedly, so CI is red. "
+                f"Remove `@defect-{failure.defect}` and the `known_defects` entry; the next run closes this issue."
+                f"\n\n{_targets_list(failure)}"
+            )
+        elif fresh and not already_counted:
+            what = "Seen on more scenarios or targets" if failure.defect else "A new failure"
+            comment = f"{_icon(failure)} {what} in {run_ref}:\n\n{_targets_list(failure)}"
         actions.append(Action("update", failure.fingerprint, issue["title"], number, body, comment=comment, url=url))
     if close_fixed:
         failing = {f.fingerprint for f in failures}
         for key, issue in by_fingerprint.items():
             if issue.get("state") != "open" or key in failing:
                 continue
-            targets = set(read_state(issue.get("body", "")).get("targets", []))
-            if targets and targets <= passed.get(key, set()):
+            old = read_state(issue.get("body", ""))
+            targets = set(old.get("targets", []))
+            # A known defect's issue: every scenario it was seen on passes, tag removed, on every target.
+            scenario_keys = old.get("scenarios") or [key]
+            if targets and all(targets <= passed.get(k, set()) for k in scenario_keys):
                 comment = f"🟢 Passed in {run_ref} on {', '.join(sorted(targets))}: closing."
                 url = issue.get("html_url", "")
                 actions.append(Action("close", key, issue["title"], issue["number"], comment=comment, url=url))
     return actions
+
+
+def _icon(failure: Failure) -> str:
+    return {"known-defect": "🟠", "fixed": "🟢", "flaky": "🟡"}.get(failure.outcome, "🔴")
 
 
 def _targets_list(failure: Failure) -> str:
@@ -440,11 +573,13 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--dry-run", action="store_true", help="read only; print what would change")
     parser.add_argument("--close-fixed", action="store_true", help="close issues whose scenario passes again")
     parser.add_argument("--flaky", action="store_true", help="open issues for flaky scenarios too")
+    parser.add_argument("--no-known-defects", action="store_true", help="no issues for known defects (@defect-ID)")
     parser.add_argument("--max-new", type=int, default=MAX_NEW_DEFAULT, help="new issues per run at most")
     args = parser.parse_args(argv)
 
     runs = load_runs(args.reports)
-    failures = collect(runs, ("failed", "flaky") if args.flaky else ("failed",))
+    outcomes = ("failed", "flaky") if args.flaky else ("failed",)
+    failures = collect(runs, outcomes, known_defects=not args.no_known_defects)
     context = Context.from_env()
     token = os.environ.get("GITHUB_TOKEN") or os.environ.get("GH_TOKEN", "")
     if not context.repository or not token:

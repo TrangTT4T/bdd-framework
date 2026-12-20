@@ -255,3 +255,97 @@ def test_reports_show_the_failed_step_error_and_pass_rate(tmp_path: Path) -> Non
     assert not ok
     assert "### Problems" in text
     assert "| p: bad \\| pipe | 🔴 p-chromium | boom <x> |" in text
+
+
+# --- known defects ----------------------------------------------------------------------
+DEFECT_TAGS = ["REQ-BOOK-1", "risk-high", "regression", "web", "defect-BLAZE-1"]
+REASON = "defect-BLAZE-1: The purchase page shows a fixed flight"
+
+
+def defect_result(name: str, outcome: str, tags: list[str] = DEFECT_TAGS) -> dict[str, Any]:
+    message = {"known-defect": REASON, "failed": f"[XPASS(strict)] {REASON}"}.get(outcome, "")
+    return {**result(name, outcome, message), "tags": tags, "evidence": ""}
+
+
+def dsync(gh: FakeGitHub, runs: list[dict[str, Any]], ctx: Context, **kw: Any) -> list[issues.Action]:
+    failures = collect(runs, known_defects=True)
+    return apply(gh, plan(failures, gh.issues(issues.LABEL), passed_targets(runs), ctx, **kw))
+
+
+def test_a_known_defect_gets_one_issue_for_all_its_scenarios_and_targets() -> None:
+    gh = FakeGitHub()
+    runs = [
+        run(
+            "blaze-chromium",
+            defect_result("Purchase page price", "known-defect"),
+            defect_result("Total", "known-defect"),
+        ),
+        run("blaze-webkit", defect_result("Purchase page price", "known-defect")),
+    ]
+    assert [a.kind for a in dsync(gh, runs, CTX1)] == ["create"]
+    issue = gh.store[1]
+    assert issue["title"] == "[bdd] shop: known defect BLAZE-1 - The purchase page shows a fixed flight"
+    assert issue["labels"] == ["bdd-failure", "known-defect", "project:shop"]
+    assert "Still reproduces" in issue["body"]
+    assert "blaze-webkit · Purchase page price" in issue["body"]
+    assert '-m "defect-BLAZE-1"' in issue["body"]
+
+    assert [a.kind for a in dsync(gh, runs, CTX2)] == ["update"]
+    assert len(gh.store) == 1, "no duplicate on the next run"
+    assert 1 not in gh.comments
+
+
+def test_known_defects_are_off_unless_asked() -> None:
+    runs = [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))]
+    assert collect(runs) == []
+
+
+def test_a_fixed_known_defect_comments_once_and_opens_no_scenario_issue() -> None:
+    gh = FakeGitHub()
+    dsync(gh, [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))], CTX1)
+    fixed = [run("blaze-chromium", defect_result("Purchase page price", "failed"))]
+    assert [a.kind for a in dsync(gh, fixed, CTX2, close_fixed=True)] == ["update"]
+    assert len(gh.store) == 1, "the XPASS is reported on the defect's issue, not as a new one"
+    assert "looks fixed" in gh.comments[1][0]
+    assert "Looks fixed" in gh.store[1]["body"]
+    assert gh.store[1]["state"] == "open", "still tagged: a person removes the tag first"
+    dsync(gh, fixed, CTX2, close_fixed=True)
+    assert len(gh.comments[1]) == 1, "a re-run of the same run does not comment again"
+
+
+def test_known_defect_issue_closes_once_the_tag_is_gone_and_its_scenarios_pass() -> None:
+    gh = FakeGitHub()
+    dsync(gh, [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))], CTX1)
+    untagged = [t for t in DEFECT_TAGS if not t.startswith("defect-")]
+    other_target = [run("blaze-webkit", defect_result("Purchase page price", "passed", untagged))]
+    assert dsync(gh, other_target, CTX2, close_fixed=True) == [], "not run on chromium: not proven"
+    still_tagged = [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))]
+    assert [a.kind for a in dsync(gh, still_tagged, CTX2, close_fixed=True)] == ["update"]
+    done = [run("blaze-chromium", defect_result("Purchase page price", "passed", untagged))]
+    assert [a.kind for a in dsync(gh, done, Context("o/r", "103", "u"), close_fixed=True)] == ["close"]
+    assert gh.store[1]["state"] == "closed"
+
+
+def test_a_closed_known_defect_that_still_reproduces_is_reopened() -> None:
+    gh = FakeGitHub()
+    runs = [run("blaze-chromium", defect_result("Purchase page price", "known-defect"))]
+    dsync(gh, runs, CTX1)
+    gh.store[1].update(state="closed", state_reason="completed")
+    assert [a.kind for a in dsync(gh, runs, CTX2)] == ["reopen"]
+    assert "Still reproduces" in gh.comments[1][0]
+
+
+def test_scenario_failures_and_known_defects_live_side_by_side() -> None:
+    gh = FakeGitHub()
+    runs = [
+        run(
+            "blaze-chromium",
+            defect_result("Purchase page price", "known-defect"),
+            result("Find a flight", "failed", TIMEOUT, "When I tap Find Flights"),
+        )
+    ]
+    assert sorted(a.kind for a in dsync(gh, runs, CTX1)) == ["create", "create"]
+    assert sorted(i["title"] for i in gh.store.values()) == [
+        "[bdd] shop: Find a flight fails",
+        "[bdd] shop: known defect BLAZE-1 - The purchase page shows a fixed flight",
+    ]
