@@ -199,6 +199,13 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: "22"
+      - name: Free disk space for the emulator
+        # Its data partition needs 7.4 GB. A runner with only 6.9 GB left stopped the emulator at once,
+        # and the job waited 10 minutes for "Timeout waiting for emulator to boot".
+        run: |
+          df -h / | tail -1
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/.ghcup
+          df -h / | tail -1
       - name: Install Appium, its Android driver and the Python client
         # Server and driver pinned together: a driver release can require a newer server major
         # (uiautomator2 10.x needs Appium ^4). Update both in one commit.
